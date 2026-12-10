@@ -1,13 +1,17 @@
 import os
 import re
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
 from dotenv import load_dotenv
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
+
 from jira_client import create_issue, find_user
 from message_parser import parse_message
 from description_builder import build_description
 
-load_dotenv()
+load_dotenv()  # locally reads .env; on Render the variables come from the dashboard
 
 app = App(token=os.environ["SLACK_BOT_TOKEN"])
 
@@ -55,6 +59,30 @@ def handle_mention(event, say):
         say(text=f"❌ Could not create ticket: {e}", thread_ts=thread)
 
 
+# ---------- Health check web page (for Render + UptimeRobot) ----------
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def do_HEAD(self):  # UptimeRobot may use HEAD requests
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *args):  # keep logs quiet
+        pass
+
+
+def start_health_server():
+    port = int(os.environ.get("PORT", 8080))  # Render sets PORT automatically
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"🌐 Health check running on port {port}")
+
+
 if __name__ == "__main__":
+    start_health_server()
     print("⚡ Support bot is running...")
     SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"]).start()
